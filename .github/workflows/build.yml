@@ -1,0 +1,78 @@
+name: Build Windows EXE, Linux AppImage & Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test
+      - run: cargo build --release
+      - run: copy target\release\organizador-de-mp3.exe OrganizadorMP3.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrganizadorMP3-Windows
+          path: OrganizadorMP3.exe
+
+  build-linux-appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install GTK/X11/Wayland build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libxkbcommon-dev libwayland-dev libxrandr-dev libxi-dev libgl1-mesa-dev fuse libfuse2
+      - name: Build AppImage
+        run: bash scripts/build-appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrganizadorMP3-Linux-AppImage
+          path: OrganizadorMP3-x86_64.AppImage
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build Android APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk OrganizadorMP3.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrganizadorMP3-Android
+          path: OrganizadorMP3.apk
+
+  release:
+    needs: [build-windows, build-linux-appimage, build-android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/OrganizadorMP3-Windows/OrganizadorMP3.exe
+            dist/OrganizadorMP3-Linux-AppImage/OrganizadorMP3-x86_64.AppImage
+            dist/OrganizadorMP3-Android/OrganizadorMP3.apk
