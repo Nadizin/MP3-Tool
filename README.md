@@ -41,7 +41,7 @@
       </ul>
     </li>
     <li><a href="#uso">Uso</a></li>
-    <li><a href="#roadmap">Roadmap</a></li>
+    <li><a href="#estrutura-do-projeto">Estrutura do Projeto</a></li>
     <li><a href="#licenca">Licença</a></li>
     <li><a href="#contato">Contato</a></li>
   </ol>
@@ -104,12 +104,16 @@ cargo run --release
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
 
-## Roadmap
+## Estrutura do Projeto
 
-- [x] Motor nativo em Rust com fallback automático para `yt-dlp`
-- [x] Builds para Windows, Linux e Android
-- [x] Pareamento 1-para-1 com limpeza de tags e ajuste de sensibilidade
-- [ ] Adicionar captura de tela da interface ao repositório
+```text
+├── src/         # Motor em Rust e interface egui/eframe
+├── android/     # Projeto e empacotamento para Android (APK)
+├── assets/      # Ícones do aplicativo (.png e .ico)
+├── packaging/   # Arquivos de empacotamento desktop (AppImage/SVG)
+├── scripts/     # Scripts auxiliares de build
+└── Cargo.toml   # Dependências e configuração do crate
+```
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
 
