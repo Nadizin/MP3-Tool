@@ -33,6 +33,7 @@
         <li><a href="#feito-com">Feito Com</a></li>
       </ul>
     </li>
+    <li><a href="#capturas-de-tela">Capturas de Tela</a></li>
     <li>
       <a href="#comecando">Começando</a>
       <ul>
@@ -49,13 +50,13 @@
 
 ## Sobre o Projeto
 
-O **MP3 Tool** (antigo *Organizador de MP3*) é uma central completa e autossuficiente para gerenciar músicas locais no **Windows**, **Linux** e **Android**, com **cada função separada em sua própria aba**:
+O **MP3 Tool** (antigo *Organizador de MP3*) é uma central completa e autossuficiente para gerenciar músicas locais no **Windows**, **Linux** e **Android**, com **cada função separada em sua própria aba** e **tema claro e escuro**:
 
-- **Baixar (YouTube)**: Cole um link de playlist ou música avulsa, marque apenas as faixas desejadas (ou clique em **Só Faltantes**) e acompanhe o progresso ao vivo. Baixa com **capa 1:1 recortada sem bordas pretas**, títulos limpos e **ID3v2.3**.
+- **Baixar do YouTube**: Cole um link de playlist ou música avulsa, marque apenas as faixas desejadas (ou clique em **Só faltantes**) e acompanhe o progresso ao vivo. Baixa com **capa 1:1 recortada sem bordas pretas**, títulos limpos e **ID3v2.3**.
 - **Organizar Datas**: Sincroniza a data de modificação dos seus arquivos locais com a ordem exata da playlist do YouTube / YouTube Music (motor otimizado e 100% assíncrono, sem travar a interface).
-- **Preencher Metadados**: Detecta MP3s sem tags ou sem capa, busca automaticamente **Título, Artista, Álbum, Ano, Gênero, Nº da Faixa e Capa 1:1 oficial** (via iTunes Search API e Deezer, com fallback pelo nome do arquivo), permite revisar/editar antes de salvar e preserva a data de modificação original.
-- **Verificar Saúde**: Analisa sua pasta em paralelo (modo **Rápido** ou **Profundo**) detectando arquivos corrompidos, truncados, 0 bytes, sem capa, com capa retangular, sem tags ou duplicados — com quarentena segura para `_Corrompidos/`.
-- **Editor & Capas (Desktop)**: Recorta em lote capas antigas retangulares para 1:1, limpa nomes de arquivos com preview e permite edição rápida de tags ID3v2.3 e troca de capa.
+- **Preencher Metadados**: Detecta MP3s sem tags ou sem capa, busca automaticamente **Título, Artista, Álbum, Ano, Gênero, Nº da faixa e Capa 1:1 oficial** (via iTunes Search API e Deezer, com fallback pelo nome do arquivo), permite revisar/editar antes de salvar e preserva a data de modificação original.
+- **Verificar Saúde**: Analisa sua pasta em paralelo (modo **Rápido** ou **Profundo**) detectando arquivos corrompidos, truncados, 0 bytes, sem capa, com capa retangular, sem tags ou duplicados, com quarentena segura para `_Corrompidos/`.
+- **Editor & Capas (Desktop)**: Recorta em lote capas antigas retangulares para 1:1, limpa nomes de arquivos e permite edição rápida de tags ID3v2.3 com prévia real da capa.
 - **Autossuficiente e Auto-atualizável**: Baixa e mantém `yt-dlp` e `FFmpeg` automaticamente no desktop; no Android já inclui `yt-dlp` + `FFmpeg` integrados com atualização em 1 clique.
 
 Formatos aceitos: `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.wav`, `.aac` e `.wma`.
@@ -66,7 +67,30 @@ Formatos aceitos: `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.wav`, `.aac` e `.w
 
 * [![Rust][rust-shield]][rust-url]
 * [![egui][egui-shield]][egui-url]
-* **Kotlin + Jetpack Compose** (Android)
+* **Kotlin + Jetpack Compose** (Android, Material 3)
+
+<p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
+
+## Capturas de Tela
+
+> As imagens abaixo mostram o aplicativo real em modo de demonstração (`--demo`) com dados ilustrativos de exemplo.
+
+### Baixar do YouTube
+![Baixar do YouTube](docs/screenshots/01-baixar.png)
+
+### Organizar Datas
+![Organizar Datas](docs/screenshots/02-organizar.png)
+
+### Preencher Metadados (Tema Escuro e Claro)
+![Preencher Metadados - Tema Escuro](docs/screenshots/03-metadados.png)
+
+![Preencher Metadados - Tema Claro](docs/screenshots/06-tema-claro.png)
+
+### Verificar Saúde
+![Verificar Saúde](docs/screenshots/04-saude.png)
+
+### Editor & Capas
+![Editor e Capas](docs/screenshots/05-editor.png)
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
 
@@ -74,19 +98,19 @@ Formatos aceitos: `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.wav`, `.aac` e `.w
 
 ### Pré-requisitos
 
-Para usar os binários prontos, não precisa instalar nada manualmente — o **MP3 Tool** gerencia `yt-dlp` e `FFmpeg` sozinho. Se quiser compilar do código-fonte:
+Para usar os binários prontos, não precisa instalar nada manualmente: o **MP3 Tool** gerencia `yt-dlp` e `FFmpeg` sozinho. Se quiser compilar do código-fonte:
 - Rust (toolchain estável) e Cargo.
 
 ### Instalação
 
-**Opção 1 — Baixar pronto (recomendado):**
+**Opção 1 - Baixar pronto (recomendado):**
 
 Acesse [Releases](https://github.com/Nadizin/MP3-Tool/releases) e baixe o arquivo do seu sistema:
 - Windows: `MP3Tool.exe` (portátil)
 - Linux: `MP3Tool-x86_64.AppImage`
 - Android: `MP3Tool.apk`
 
-**Opção 2 — Compilar pelo código-fonte:**
+**Opção 2 - Compilar pelo código-fonte:**
 ```bash
 git clone https://github.com/Nadizin/MP3-Tool.git
 cd MP3-Tool
@@ -97,10 +121,10 @@ cargo run --release
 
 ## Uso
 
-1. **Baixar (YouTube)**: Cole o link da playlist ou vídeo, clique em **Carregar Faixas**, escolha quais baixar (ou **Só Faltantes**) e clique em **Baixar**.
-2. **Organizar Datas**: Cole a playlist, selecione a pasta local, clique em **1. Analisar Playlist & Pasta** e depois em **2. Sincronizar Datas**.
-3. **Preencher Metadados**: Escolha a pasta, clique em **1. Buscar Metadados**, revise/edite se quiser e clique em **2. Aplicar Selecionados**.
-4. **Verificar Saúde**: Escolha a pasta, selecione o modo (**Rápido** ou **Profundo**) e clique em **Escanear Pasta** para encontrar corrompidos, avisos e duplicados.
+1. **Baixar do YouTube**: Cole o link da playlist ou vídeo, pressione `Enter` (ou clique em **Carregar faixas**), escolha quais baixar (ou **Só faltantes**) e clique em **Baixar**.
+2. **Organizar Datas**: Cole a playlist, selecione a pasta local, clique em **Analisar pasta** e depois em **Sincronizar datas**.
+3. **Preencher Metadados**: Escolha a pasta, clique em **Buscar metadados**, revise/edite na lateral direita se quiser e clique em **Aplicar**.
+4. **Verificar Saúde**: Escolha a pasta, selecione o modo (**Rápido** ou **Profundo**) e clique em **Escanear pasta** para encontrar corrompidos, avisos e duplicados.
 5. **Editor & Capas** (Desktop): Carregue sua pasta MP3 para recortar capas antigas em 1:1 em lote, limpar nomes de arquivos ou editar tags ID3v2.3.
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
@@ -108,12 +132,13 @@ cargo run --release
 ## Estrutura do Projeto
 
 ```text
-├── src/         # Motor em Rust (baixador, organizador, metadados, integridade, tags) e interface egui
-├── android/     # App Android (Kotlin + Compose + youtubedl-android/FFmpeg + mp3agic)
-├── assets/      # Ícones do aplicativo (.png e .ico)
-├── packaging/   # Arquivos de empacotamento desktop (AppImage/SVG)
-├── scripts/     # Scripts auxiliares de build
-└── Cargo.toml   # Dependências e configuração do crate
+├── src/              # Motor em Rust (baixador, organizador, metadados, integridade, tags) e UI egui
+├── docs/screenshots/ # Capturas de tela ilustrativas do app desktop
+├── android/          # App Android (Kotlin + Compose Material 3 + youtubedl-android/FFmpeg + mp3agic)
+├── assets/           # Ícones do aplicativo (.png e .ico)
+├── packaging/        # Arquivos de empacotamento desktop (AppImage/SVG)
+├── scripts/          # Scripts auxiliares de build
+└── Cargo.toml        # Dependências e configuração do crate
 ```
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>

@@ -33,6 +33,7 @@ pub struct LocalAudioFile {
     pub tokens_title: Option<Vec<String>>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct MatchRow {
     pub playlist_index: usize, // 1-based
@@ -44,6 +45,7 @@ pub struct MatchRow {
     pub apply_status: Option<Result<(), String>>,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct PatternSummary {
     pub yt_pattern: String,
