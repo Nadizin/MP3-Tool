@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Organizador de MP3
-Comment=Sincroniza a ordem dos MP3s com playlists do YouTube e YouTube Music
-Exec=organizador-de-mp3
-Icon=organizador-de-mp3
-Categories=AudioVideo;Audio;Utility;
-Terminal=false

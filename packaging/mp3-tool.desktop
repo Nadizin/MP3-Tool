@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MP3 Tool
+Comment=Baixador do YouTube com capa 1:1, organizador de playlists e verificador de integridade de áudio
+Exec=mp3-tool
+Icon=mp3-tool
+Categories=AudioVideo;Audio;Utility;
+Terminal=false

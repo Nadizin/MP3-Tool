@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "OrganizadorMP3"
+rootProject.name = "MP3Tool"
 include(":app")

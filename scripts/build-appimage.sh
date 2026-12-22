@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_NAME="OrganizadorMP3"
-BIN_NAME="organizador-de-mp3"
+APP_NAME="MP3Tool"
+BIN_NAME="mp3-tool"
 APPDIR="build/${APP_NAME}.AppDir"
 
 echo "1) Compilando binário release para Linux..."
@@ -23,7 +23,7 @@ cp "packaging/icon.svg" "${APPDIR}/usr/share/icons/hicolor/scalable/apps/${BIN_N
 cat > "${APPDIR}/AppRun" << 'EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "${0}")")"
-exec "${HERE}/usr/bin/organizador-de-mp3" "$@"
+exec "${HERE}/usr/bin/mp3-tool" "$@"
 EOF
 chmod +x "${APPDIR}/AppRun"
 

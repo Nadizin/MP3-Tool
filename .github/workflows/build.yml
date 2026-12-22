@@ -17,11 +17,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test
       - run: cargo build --release
-      - run: copy target\release\organizador-de-mp3.exe OrganizadorMP3.exe
+      - run: copy target\release\mp3-tool.exe MP3Tool.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: OrganizadorMP3-Windows
-          path: OrganizadorMP3.exe
+          name: MP3Tool-Windows
+          path: MP3Tool.exe
 
   build-linux-appimage:
     runs-on: ubuntu-22.04
@@ -36,8 +36,8 @@ jobs:
         run: bash scripts/build-appimage.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: OrganizadorMP3-Linux-AppImage
-          path: OrganizadorMP3-x86_64.AppImage
+          name: MP3Tool-Linux-AppImage
+          path: MP3Tool-x86_64.AppImage
 
   build-android:
     runs-on: ubuntu-latest
@@ -54,11 +54,11 @@ jobs:
         working-directory: android
         run: gradle assembleRelease --no-daemon
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk OrganizadorMP3.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk MP3Tool.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: OrganizadorMP3-Android
-          path: OrganizadorMP3.apk
+          name: MP3Tool-Android
+          path: MP3Tool.apk
 
   release:
     needs: [build-windows, build-linux-appimage, build-android]
@@ -73,6 +73,6 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            dist/OrganizadorMP3-Windows/OrganizadorMP3.exe
-            dist/OrganizadorMP3-Linux-AppImage/OrganizadorMP3-x86_64.AppImage
-            dist/OrganizadorMP3-Android/OrganizadorMP3.apk
+            dist/MP3Tool-Windows/MP3Tool.exe
+            dist/MP3Tool-Linux-AppImage/MP3Tool-x86_64.AppImage
+            dist/MP3Tool-Android/MP3Tool.apk

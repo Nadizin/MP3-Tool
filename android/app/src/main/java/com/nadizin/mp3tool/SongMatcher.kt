@@ -1,4 +1,4 @@
-package com.nadizin.organizadormp3
+package com.nadizin.mp3tool
 
 import java.io.File
 import java.text.Normalizer
@@ -17,7 +17,10 @@ data class LocalAudioFile(
     val stem: String,
     val normFull: String,
     val normNoTrackNum: String,
-    val normTitlePart: String?
+    val normTitlePart: String?,
+    val tokensFull: List<String>,
+    val tokensNoNum: List<String>,
+    val tokensTitle: List<String>?
 )
 
 data class MatchRow(
@@ -46,15 +49,31 @@ data class AnalysisResult(
 )
 
 object SongMatcher {
-    private val AUDIO_EXTS = setOf("mp3", "m4a", "flac", "ogg", "opus", "wav", "aac", "wma")
+    val AUDIO_EXTS = setOf("mp3", "m4a", "flac", "ogg", "opus", "wav", "aac", "wma")
+
     private val RE_YT_ID = Regex("""\s*[\[\(][A-Za-z0-9_-]{11}[\]\)]\s*$""")
     private val RE_TRACK_NUM = Regex("""^\s*(?:\[\d{1,3}\]|\d{1,3})\s*[-._)]\s*""")
     private val RE_NOISE = Regex(
-        """[\(\[](official\s*(music\s*)?(video|audio|lyric\s*video|visualizer)|audio\s*oficial|clipe\s*oficial|video\s*oficial|lyrics?|letra|visualizer|hd|4k|hq|explicit|clean|remastered(\s*\d{4})?)[\)\]]""",
+        """\s*[\(\[](official\s*(music\s*)?(video|audio|lyric\s*video|visualizer)|audio\s*oficial|clipe\s*oficial|video\s*oficial|videoclipe\s*oficial|lyrics?|letra|visualizer|hd|4k|hq|explicit|clean|m/v|mv|remastered(\s*\d{4})?)[\)\]]""",
         RegexOption.IGNORE_CASE
     )
     private val RE_DIACRITICS = Regex("""\p{InCombiningDiacriticalMarks}+""")
     private val RE_NON_ALNUM = Regex("""[^a-z0-9]+""")
+    private val RE_MULTI_SPACE = Regex("""\s+""")
+    private val RE_INVALID_FILENAME = Regex("""[<>:"/\\|?*\x00-\x1F]""")
+
+    fun cleanDisplayTitle(raw: String): String {
+        val noId = RE_YT_ID.replace(raw, " ")
+        val noNoise = RE_NOISE.replace(noId, " ").replace('|', '-')
+        return RE_MULTI_SPACE.replace(noNoise.trim(), " ").trim('-', ' ')
+    }
+
+    fun sanitizeFileName(name: String): String {
+        val cleaned = RE_INVALID_FILENAME.replace(name, " ")
+        val collapsed = RE_MULTI_SPACE.replace(cleaned.trim(), " ").trim('.', ' ', '-')
+        val limited = if (collapsed.length > 130) collapsed.substring(0, 130).trim() else collapsed
+        return limited.ifEmpty { "Sem Titulo" }
+    }
 
     fun normalizeBasic(input: String): String {
         val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
@@ -64,9 +83,14 @@ object SongMatcher {
         return RE_NON_ALNUM.replace(noNoise.lowercase(), " ").trim()
     }
 
+    private fun sortedTokens(norm: String): List<String> {
+        if (norm.isEmpty()) return emptyList()
+        return norm.split(' ').filter { it.isNotEmpty() }.distinct().sorted()
+    }
+
     private fun stripTrackNumber(input: String): String = RE_TRACK_NUM.replace(input, "")
 
-    private fun splitArtistTitle(input: String): Pair<String, String>? {
+    fun splitArtistTitle(input: String): Pair<String, String>? {
         val idx = input.indexOf(" - ")
         if (idx <= 0) return null
         val a = input.substring(0, idx).trim()
@@ -84,15 +108,38 @@ object SongMatcher {
             .map { file ->
                 val stem = file.nameWithoutExtension
                 val noNum = stripTrackNumber(stem)
+                val nf = normalizeBasic(stem)
+                val nn = normalizeBasic(noNum)
+                val nt = splitArtistTitle(noNum)?.second?.let { normalizeBasic(it) }
                 LocalAudioFile(
                     file = file,
                     fileName = file.name,
                     stem = stem,
-                    normFull = normalizeBasic(stem),
-                    normNoTrackNum = normalizeBasic(noNum),
-                    normTitlePart = splitArtistTitle(noNum)?.second?.let { normalizeBasic(it) }
+                    normFull = nf,
+                    normNoTrackNum = nn,
+                    normTitlePart = nt,
+                    tokensFull = sortedTokens(nf),
+                    tokensNoNum = sortedTokens(nn),
+                    tokensTitle = nt?.let { sortedTokens(it) }
                 )
             }
+    }
+
+    private fun tokenJaccardSorted(a: List<String>, b: List<String>): Pair<Double, Int> {
+        if (a.isEmpty() || b.isEmpty()) return 0.0 to 0
+        var i = 0
+        var j = 0
+        var inter = 0
+        while (i < a.size && j < b.size) {
+            val cmp = a[i].compareTo(b[j])
+            when {
+                cmp == 0 -> { inter++; i++; j++ }
+                cmp < 0 -> i++
+                else -> j++
+            }
+        }
+        val union = a.size + b.size - inter
+        return (inter.toDouble() / union.toDouble()) to inter
     }
 
     private fun normalizedLevenshtein(a: String, b: String): Double {
@@ -113,48 +160,71 @@ object SongMatcher {
         return 1.0 - (dp[b.length].toDouble() / maxLen)
     }
 
-    private fun tokenJaccard(a: String, b: String): Double {
-        val setA = a.split(' ').filter { it.isNotEmpty() }.toSet()
-        val setB = b.split(' ').filter { it.isNotEmpty() }.toSet()
-        if (setA.isEmpty() || setB.isEmpty()) return 0.0
-        val inter = setA.intersect(setB).size.toDouble()
-        val union = setA.union(setB).size.toDouble()
-        return inter / union
-    }
-
-    private fun pairSimilarity(a: String, b: String): Double {
+    private fun pairSimilarityFast(
+        a: String,
+        tokA: List<String>,
+        b: String,
+        tokB: List<String>,
+        minScore: Double
+    ): Double {
         if (a.isEmpty() || b.isEmpty()) return 0.0
         if (a == b) return 1.0
+        val (tok, inter) = tokenJaccardSorted(tokA, tokB)
+        val maxLen = max(a.length, b.length).toDouble()
+        val minLen = min(a.length, b.length).toDouble()
+        val lenRatio = minLen / maxLen
+
+        // Poda rápida: evita alocar/calcular matriz de Levenshtein em pares impossíveis
+        if (inter == 0 && lenRatio < 0.35) return 0.0
+        val upperBound = (lenRatio * 0.65) + (tok * 0.35)
+        if (upperBound < minScore) return 0.0
+
         val lev = normalizedLevenshtein(a, b)
-        val tok = tokenJaccard(a, b)
         return (lev * 0.65) + (tok * 0.35)
     }
 
-    private fun computeScore(track: PlaylistTrack, file: LocalAudioFile): Double {
-        val ytNorm = normalizeBasic(track.title)
-        val ytWithArtist = if (track.artist.isNotEmpty()) {
-            normalizeBasic("${track.artist} ${track.title}")
-        } else null
-        val ytTitlePart = splitArtistTitle(track.title)?.second?.let { normalizeBasic(it) }
+    private class PreparedTrack(track: PlaylistTrack) {
+        val normTitle = normalizeBasic(track.title)
+        val tokTitle = sortedTokens(normTitle)
+        val normWithArtist = if (track.artist.isNotEmpty()) normalizeBasic("${track.artist} ${track.title}") else null
+        val tokWithArtist = normWithArtist?.let { sortedTokens(it) }
+        val normTitlePart = splitArtistTitle(track.title)?.second?.let { normalizeBasic(it) }
+        val tokTitlePart = normTitlePart?.let { sortedTokens(it) }
+    }
 
-        var best = max(
-            pairSimilarity(ytNorm, file.normFull),
-            pairSimilarity(ytNorm, file.normNoTrackNum)
-        )
-        if (ytWithArtist != null) {
-            best = max(best, pairSimilarity(ytWithArtist, file.normFull))
-            best = max(best, pairSimilarity(ytWithArtist, file.normNoTrackNum))
+    private fun computeScore(pt: PreparedTrack, file: LocalAudioFile, cutoff: Double): Double {
+        var best = pairSimilarityFast(pt.normTitle, pt.tokTitle, file.normFull, file.tokensFull, cutoff)
+        best = max(best, pairSimilarityFast(pt.normTitle, pt.tokTitle, file.normNoTrackNum, file.tokensNoNum, max(cutoff, best)))
+        if (pt.normWithArtist != null && pt.tokWithArtist != null) {
+            best = max(best, pairSimilarityFast(pt.normWithArtist, pt.tokWithArtist, file.normFull, file.tokensFull, max(cutoff, best)))
+            best = max(best, pairSimilarityFast(pt.normWithArtist, pt.tokWithArtist, file.normNoTrackNum, file.tokensNoNum, max(cutoff, best)))
         }
-        if (file.normTitlePart != null) {
-            best = max(best, pairSimilarity(ytNorm, file.normTitlePart) * 0.94)
+        if (file.normTitlePart != null && file.tokensTitle != null) {
+            val req = max(cutoff, best) / 0.94
+            best = max(best, pairSimilarityFast(pt.normTitle, pt.tokTitle, file.normTitlePart, file.tokensTitle, req) * 0.94)
         }
-        if (ytTitlePart != null) {
-            best = max(best, pairSimilarity(ytTitlePart, file.normNoTrackNum) * 0.94)
-            if (file.normTitlePart != null) {
-                best = max(best, pairSimilarity(ytTitlePart, file.normTitlePart) * 0.92)
+        if (pt.normTitlePart != null && pt.tokTitlePart != null) {
+            val req1 = max(cutoff, best) / 0.94
+            best = max(best, pairSimilarityFast(pt.normTitlePart, pt.tokTitlePart, file.normNoTrackNum, file.tokensNoNum, req1) * 0.94)
+            if (file.normTitlePart != null && file.tokensTitle != null) {
+                val req2 = max(cutoff, best) / 0.92
+                best = max(best, pairSimilarityFast(pt.normTitlePart, pt.tokTitlePart, file.normTitlePart, file.tokensTitle, req2) * 0.92)
             }
         }
         return best
+    }
+
+    fun findExistingFlags(tracks: List<PlaylistTrack>, folder: File, cutoff: Double = 0.72): List<Boolean> {
+        val files = try {
+            scanAudioFolder(folder)
+        } catch (_: Exception) {
+            return List(tracks.size) { false }
+        }
+        if (files.isEmpty()) return List(tracks.size) { false }
+        return tracks.map { t ->
+            val pt = PreparedTrack(t)
+            files.any { f -> computeScore(pt, f, cutoff) >= cutoff }
+        }
     }
 
     fun analyzeMatches(
@@ -164,11 +234,15 @@ object SongMatcher {
         spacing: SpacingMode,
         reverseOrder: Boolean
     ): AnalysisResult {
+        // Pré-computa todas as faixas fora do loop N x M (fim do travamento!)
+        val prepared = tracks.map { PreparedTrack(it) }
+
         data class Cand(val ti: Int, val fi: Int, val score: Double)
-        val candidates = mutableListOf<Cand>()
-        for (ti in tracks.indices) {
+        val candidates = ArrayList<Cand>(min(tracks.size * 2, 1024))
+        for (ti in prepared.indices) {
+            val pt = prepared[ti]
             for (fi in files.indices) {
-                val s = computeScore(tracks[ti], files[fi])
+                val s = computeScore(pt, files[fi], cutoff)
                 if (s >= cutoff) candidates.add(Cand(ti, fi, s))
             }
         }

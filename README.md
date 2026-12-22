@@ -7,13 +7,13 @@
 <br />
 <div align="center">
   <a href="https://github.com/Nadizin/organizador-de-mp3">
-    <img src="assets/icon.png" alt="Logo Organizador de MP3" width="80" height="80">
+    <img src="assets/icon.png" alt="Logo MP3 Tool" width="80" height="80">
   </a>
 
-  <h3 align="center">Organizador de MP3</h3>
+  <h3 align="center">MP3 Tool</h3>
 
   <p align="center">
-    Sincronize a ordem dos seus arquivos de áudio locais com playlists do YouTube e YouTube Music.
+    Baixe playlists do YouTube com capa 1:1, organize suas músicas na ordem original, verifique arquivos corrompidos e edite tags ID3v2.3.
     <br />
     <a href="https://github.com/Nadizin/organizador-de-mp3/releases"><strong>Baixar versão pronta »</strong></a>
     <br />
@@ -49,15 +49,15 @@
 
 ## Sobre o Projeto
 
-O **Organizador de MP3** resolve um problema simples: quando você baixa músicas de uma playlist e joga tudo em uma pasta ou no celular, a ordem original se perde. O programa lê uma playlist pública ou não-listada do YouTube / YouTube Music e ajusta a **data de modificação** de cada arquivo local para bater com a sequência da playlist.
+O **MP3 Tool** (antigo *Organizador de MP3*) é uma central completa e autossuficiente para quem gerencia músicas em MP3 localmente no **Windows**, **Linux** ou **Android**:
 
-Ao ordenar a pasta ou o player por **Data de modificação (mais recente primeiro)**, todas as faixas aparecem exatamente na mesma ordem.
-
-O que ele faz na prática:
-- Aceita links completos (`youtube.com/playlist?list=...`, `music.youtube.com/playlist?list=...`) ou apenas o ID da playlist, mesmo com mais de 100 faixas.
-- Limpa acentos, números de faixa (`01 - `), IDs do YouTube (`[xxxxxxxxxxx]`) e tags como `(Official Video)` ou `(Lyrics)` antes de comparar os nomes, fazendo pareamento 1-para-1 para nenhuma música duplicar escolha.
-- Tem barra de sensibilidade (`0.40` a `0.90`), espaçamento configurável (`Dias`, `Horas` ou `Segundos (5s)`) e opção de inverter a ordem.
-- No desktop, usa um motor nativo em Rust e mantém uma cópia local do `yt-dlp` como fallback automático caso o YouTube mude o layout.
+- **Baixar do YouTube / YouTube Music**: Cole um link de playlist ou música avulsa, marque apenas as faixas desejadas (ou clique em **Só Faltantes**) e acompanhe o progresso ao vivo.
+- **Capa do Álbum 1:1 sem bordas pretas**: Cada capa baixada é recortada automaticamente para formato quadrado (1:1), removendo barras pretas de letterbox/pillarbox, e salva em **ID3v2.3** para aparecer corretamente no Windows Explorer, Android e players automotivos.
+- **Títulos e Nomes Limpos**: Remove automaticamente tags como `(Official Video)`, `[xxxxxxxxxxx]`, `- Topic` e `VEVO`, mantendo artista, título, álbum, ano e número da faixa organizados.
+- **Organizador de Datas**: Sincroniza a data de modificação dos seus arquivos locais com a ordem exata da playlist (motor de pareamento otimizado e 100% assíncrono, sem travar a interface).
+- **Verificador de Saúde (Corrompidos & Duplicados)**: Analisa sua pasta em paralelo (modo **Rápido** ou **Profundo**) detectando arquivos corrompidos, truncados, 0 bytes, sem capa, com capa retangular, sem tags ou duplicados — com quarentena segura para `_Corrompidos/`.
+- **Biblioteca & Tags (Desktop)**: Recorta em lote capas antigas que estão retangulares para 1:1, limpa nomes de arquivos com preview e permite edição rápida de tags ID3v2.3 e troca de capa.
+- **Autossuficiente e Auto-atualizável**: Baixa e mantém `yt-dlp` e `FFmpeg` automaticamente no desktop; no Android já inclui `yt-dlp` + `FFmpeg` integrados com atualização em 1 clique.
 
 Formatos aceitos: `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.wav`, `.aac` e `.wma`.
 
@@ -67,6 +67,7 @@ Formatos aceitos: `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.wav`, `.aac` e `.w
 
 * [![Rust][rust-shield]][rust-url]
 * [![egui][egui-shield]][egui-url]
+* **Kotlin + Jetpack Compose** (Android)
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
 
@@ -74,7 +75,7 @@ Formatos aceitos: `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.wav`, `.aac` e `.w
 
 ### Pré-requisitos
 
-Para usar os binários prontos, não precisa instalar nada. Se quiser compilar do zero:
+Para usar os binários prontos, não precisa instalar nada manualmente — o **MP3 Tool** gerencia `yt-dlp` e `FFmpeg` sozinho. Se quiser compilar do código-fonte:
 - Rust (toolchain estável) e Cargo.
 
 ### Instalação
@@ -82,9 +83,9 @@ Para usar os binários prontos, não precisa instalar nada. Se quiser compilar d
 **Opção 1 — Baixar pronto (recomendado):**
 
 Acesse [Releases](https://github.com/Nadizin/organizador-de-mp3/releases) e baixe o arquivo do seu sistema:
-- Windows: `OrganizadorMP3.exe` (portátil)
-- Linux: `OrganizadorMP3-x86_64.AppImage`
-- Android: `OrganizadorMP3.apk`
+- Windows: `MP3Tool.exe` (portátil)
+- Linux: `MP3Tool-x86_64.AppImage`
+- Android: `MP3Tool.apk`
 
 **Opção 2 — Compilar pelo código-fonte:**
 ```bash
@@ -97,18 +98,18 @@ cargo run --release
 
 ## Uso
 
-1. Cole o link ou ID da playlist do YouTube / YouTube Music.
-2. Selecione a pasta com suas músicas.
-3. Clique em **1. Analisar Playlist & Pasta** para conferir o pareamento e o nível de confiança.
-4. Ajuste a **Sensibilidade** se precisar e clique em **2. Sincronizar Datas**.
+1. **Baixar (YouTube)**: Cole o link da playlist ou vídeo, clique em **Carregar Faixas**, escolha quais baixar (ou **Só Faltantes**) e clique em **Baixar**.
+2. **Organizar Datas**: Cole a playlist, selecione a pasta local, clique em **1. Analisar Playlist & Pasta** e depois em **2. Sincronizar Datas**.
+3. **Verificar Saúde**: Escolha a pasta, selecione o modo (**Rápido** ou **Profundo**) e clique em **Escanear Pasta** para encontrar corrompidos, avisos e duplicados.
+4. **Biblioteca & Tags** (Desktop): Carregue sua pasta MP3 para recortar capas antigas em 1:1 em lote, limpar nomes de arquivos ou editar tags ID3v2.3.
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
 
 ## Estrutura do Projeto
 
 ```text
-├── src/         # Motor em Rust e interface egui/eframe
-├── android/     # Projeto e empacotamento para Android (APK)
+├── src/         # Motor em Rust (baixador, organizador, integridade, tags) e interface egui
+├── android/     # App Android (Kotlin + Compose + youtubedl-android/FFmpeg)
 ├── assets/      # Ícones do aplicativo (.png e .ico)
 ├── packaging/   # Arquivos de empacotamento desktop (AppImage/SVG)
 ├── scripts/     # Scripts auxiliares de build
