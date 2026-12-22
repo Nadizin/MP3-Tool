@@ -1,6 +1,6 @@
 [package]
 name = "mp3-tool"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
 description = "MP3 Tool — Baixador do YouTube com capa 1:1, organizador de playlists e verificador de integridade de áudio"
 
