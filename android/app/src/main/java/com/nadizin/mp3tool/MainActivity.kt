@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.HealthAndSafety
 import androidx.compose.material.icons.filled.Refresh
@@ -62,6 +63,7 @@ private val TextMuted = Color(0xFF94A3B8)
 private enum class AppTab(val label: String) {
     DOWNLOAD("Baixar"),
     ORGANIZE("Organizar"),
+    METADATA("Metadados"),
     HEALTH("Saúde")
 }
 
@@ -160,6 +162,7 @@ fun MP3ToolAppScreen() {
                     val icon = when (tab) {
                         AppTab.DOWNLOAD -> Icons.Default.Download
                         AppTab.ORGANIZE -> Icons.Default.Sort
+                        AppTab.METADATA -> Icons.Default.AutoFixHigh
                         AppTab.HEALTH -> Icons.Default.HealthAndSafety
                     }
                     NavigationBarItem(
@@ -203,7 +206,7 @@ fun MP3ToolAppScreen() {
                         BadgeChip("v2.0", AccentIndigo)
                     }
                     Text(
-                        text = "Baixador • Organizador • Saúde",
+                        text = "Baixar • Organizar • Metadados • Saúde",
                         fontSize = 11.sp,
                         color = TextMuted
                     )
@@ -266,6 +269,12 @@ fun MP3ToolAppScreen() {
                     onBanner = { globalBanner = it }
                 )
                 AppTab.ORGANIZE -> OrganizeTabScreen(
+                    folderPath = sharedFolder,
+                    onFolderChange = { sharedFolder = it },
+                    onPickFolder = { folderPicker.launch(null) },
+                    onBanner = { globalBanner = it }
+                )
+                AppTab.METADATA -> MetadataTabScreen(
                     folderPath = sharedFolder,
                     onFolderChange = { sharedFolder = it },
                     onPickFolder = { folderPicker.launch(null) },
@@ -813,6 +822,275 @@ private fun OrganizeTabScreen(
                             }
                             if (row.appliedOk == true) Text("Aplicado", color = AccentGreen, fontSize = 9.sp)
                             else if (row.appliedOk == false) Text("Erro", color = AccentRed, fontSize = 9.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetadataTabScreen(
+    folderPath: String,
+    onFolderChange: (String) -> Unit,
+    onPickFolder: () -> Unit,
+    onBanner: (Pair<Boolean, String>?) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var filterMode by remember { mutableStateOf(EnrichFilterMode.MISSING_ONLY) }
+    var embedCover by remember { mutableStateOf(true) }
+    var overwrite by remember { mutableStateOf(false) }
+    var isScanning by remember { mutableStateOf(false) }
+    var isApplying by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(Triple(0, 0, "")) }
+    var items by remember { mutableStateOf<List<EnrichUiItem>>(emptyList()) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BgCard, RoundedCornerShape(12.dp))
+                .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                .padding(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = folderPath,
+                    onValueChange = onFolderChange,
+                    label = { Text("Pasta dos MP3s") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Button(
+                    onClick = onPickFolder,
+                    colors = ButtonDefaults.buttonColors(containerColor = BgElevated)
+                ) {
+                    Text("Pasta", color = TextPrimary, fontSize = 12.sp)
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilterChip(
+                    selected = filterMode == EnrichFilterMode.MISSING_ONLY,
+                    onClick = {
+                        filterMode = if (filterMode == EnrichFilterMode.MISSING_ONLY) {
+                            EnrichFilterMode.ALL_MP3
+                        } else {
+                            EnrichFilterMode.MISSING_ONLY
+                        }
+                    },
+                    label = {
+                        Text(
+                            if (filterMode == EnrichFilterMode.MISSING_ONLY) "Só sem tags" else "Todos",
+                            fontSize = 11.sp
+                        )
+                    }
+                )
+                FilterChip(
+                    selected = embedCover,
+                    onClick = { embedCover = !embedCover },
+                    label = { Text("Capa 1:1", fontSize = 11.sp) }
+                )
+                FilterChip(
+                    selected = overwrite,
+                    onClick = { overwrite = !overwrite },
+                    label = { Text("Sobrescrever", fontSize = 11.sp) }
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val busy = isScanning || isApplying
+                if (busy) {
+                    Button(
+                        onClick = {
+                            MetadataEnricher.cancelRequested = true
+                            onBanner(false to "Cancelando...")
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancelar", fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            isScanning = true
+                            progress = Triple(0, 0, "")
+                            onBanner(false to "Buscando metadados online (iTunes / Deezer)...")
+                            scope.launch {
+                                try {
+                                    val found = MetadataEnricher.scanAndFetch(
+                                        folder = File(folderPath),
+                                        mode = filterMode
+                                    ) { d, t, name -> progress = Triple(d, t, name) }
+                                    items = found
+                                    val online = found.count { it.found != null && it.found.source != "Arquivo" }
+                                    onBanner(
+                                        false to if (found.isEmpty()) {
+                                            "Nenhum MP3 precisando de metadados."
+                                        } else {
+                                            "${found.size} analisado(s) | $online encontrado(s) online."
+                                        }
+                                    )
+                                } catch (e: Exception) {
+                                    onBanner(true to (e.message ?: "Erro ao buscar metadados"))
+                                } finally {
+                                    isScanning = false
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("1. Buscar", fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+
+                val selCount = items.count { it.selected && it.found != null }
+                Button(
+                    enabled = !busy && selCount > 0,
+                    onClick = {
+                        isApplying = true
+                        progress = Triple(0, selCount, "Gravando ID3v2.3...")
+                        onBanner(false to "Gravando metadados em $selCount música(s)...")
+                        scope.launch {
+                            val (updatedList, okCount, errCount) = MetadataEnricher.applySelected(
+                                context = context,
+                                items = items,
+                                embedCover = embedCover,
+                                overwrite = overwrite
+                            ) { d, t -> progress = Triple(d, t, "Gravando...") }
+                            items = updatedList
+                            isApplying = false
+                            onBanner(
+                                (errCount > 0) to "ID3v2.3 salvo! $okCount atualizadas | $errCount erros."
+                            )
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("2. Aplicar ($selCount)", fontWeight = FontWeight.Bold, color = Color.Black)
+                }
+            }
+
+            if ((isScanning || isApplying) && progress.second > 0) {
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { progress.first.toFloat() / progress.second.toFloat() },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    "${progress.first}/${progress.second} • ${progress.third}",
+                    color = TextMuted,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (items.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("${items.size} faixa(s)", color = TextMuted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { items = items.map { it.copy(selected = it.found != null) } }) {
+                    Text("Todas", fontSize = 11.sp)
+                }
+                TextButton(onClick = { items = items.map { it.copy(selected = false) } }) {
+                    Text("Nenhuma", fontSize = 11.sp)
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(BgCard, RoundedCornerShape(12.dp))
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                itemsIndexed(items, key = { _, it -> it.file.absolutePath }) { idx, item ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(BgElevated, RoundedCornerShape(8.dp))
+                            .clickable(enabled = !isScanning && !isApplying && item.found != null) {
+                                items = items.toMutableList().also {
+                                    it[idx] = it[idx].copy(selected = !it[idx].selected)
+                                }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = item.selected,
+                            enabled = !isScanning && !isApplying && item.found != null,
+                            onCheckedChange = { checked ->
+                                items = items.toMutableList().also {
+                                    it[idx] = it[idx].copy(selected = checked)
+                                }
+                            }
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                item.fileName,
+                                color = TextPrimary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val found = item.found
+                            if (found != null) {
+                                val yr = found.year?.let { " ($it)" }.orEmpty()
+                                val desc = buildString {
+                                    if (found.artist.isNotBlank()) append("${found.artist} — ")
+                                    append(found.title)
+                                    if (found.album.isNotBlank()) append(" • ${found.album}")
+                                    append(yr)
+                                }
+                                Text(
+                                    desc,
+                                    color = AccentBlue,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else {
+                                Text(item.current.missingSummary(), color = AccentAmber, fontSize = 10.sp)
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        when {
+                            item.appliedOk == true -> BadgeChip("Salvo", AccentGreen)
+                            item.appliedOk == false -> BadgeChip("Erro", AccentRed)
+                            item.found != null -> {
+                                val c = when {
+                                    item.found.confidence >= 0.80 && item.found.source != "Arquivo" -> AccentGreen
+                                    item.found.confidence >= 0.65 && item.found.source != "Arquivo" -> AccentBlue
+                                    else -> AccentAmber
+                                }
+                                BadgeChip("${item.found.source} ${(item.found.confidence * 100).toInt()}%", c)
+                            }
+                            else -> BadgeChip("N/D", TextMuted)
                         }
                     }
                 }

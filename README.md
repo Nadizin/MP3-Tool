@@ -6,21 +6,21 @@
 
 <br />
 <div align="center">
-  <a href="https://github.com/Nadizin/organizador-de-mp3">
+  <a href="https://github.com/Nadizin/MP3-Tool">
     <img src="assets/icon.png" alt="Logo MP3 Tool" width="80" height="80">
   </a>
 
   <h3 align="center">MP3 Tool</h3>
 
   <p align="center">
-    Baixe playlists do YouTube com capa 1:1, organize suas músicas na ordem original, verifique arquivos corrompidos e edite tags ID3v2.3.
+    Baixe playlists do YouTube com capa 1:1, organize suas músicas na ordem original, preencha metadados automaticamente, verifique arquivos corrompidos e edite tags ID3v2.3.
     <br />
-    <a href="https://github.com/Nadizin/organizador-de-mp3/releases"><strong>Baixar versão pronta »</strong></a>
+    <a href="https://github.com/Nadizin/MP3-Tool/releases"><strong>Baixar versão pronta »</strong></a>
     <br />
     <br />
-    <a href="https://github.com/Nadizin/organizador-de-mp3/issues/new?labels=bug">Reportar Bug</a>
+    <a href="https://github.com/Nadizin/MP3-Tool/issues/new?labels=bug">Reportar Bug</a>
     &middot;
-    <a href="https://github.com/Nadizin/organizador-de-mp3/issues/new?labels=enhancement">Sugerir Melhoria</a>
+    <a href="https://github.com/Nadizin/MP3-Tool/issues/new?labels=enhancement">Sugerir Melhoria</a>
   </p>
 </div>
 
@@ -49,14 +49,13 @@
 
 ## Sobre o Projeto
 
-O **MP3 Tool** (antigo *Organizador de MP3*) é uma central completa e autossuficiente para quem gerencia músicas em MP3 localmente no **Windows**, **Linux** ou **Android**:
+O **MP3 Tool** (antigo *Organizador de MP3*) é uma central completa e autossuficiente para gerenciar músicas locais no **Windows**, **Linux** e **Android**, com **cada função separada em sua própria aba**:
 
-- **Baixar do YouTube / YouTube Music**: Cole um link de playlist ou música avulsa, marque apenas as faixas desejadas (ou clique em **Só Faltantes**) e acompanhe o progresso ao vivo.
-- **Capa do Álbum 1:1 sem bordas pretas**: Cada capa baixada é recortada automaticamente para formato quadrado (1:1), removendo barras pretas de letterbox/pillarbox, e salva em **ID3v2.3** para aparecer corretamente no Windows Explorer, Android e players automotivos.
-- **Títulos e Nomes Limpos**: Remove automaticamente tags como `(Official Video)`, `[xxxxxxxxxxx]`, `- Topic` e `VEVO`, mantendo artista, título, álbum, ano e número da faixa organizados.
-- **Organizador de Datas**: Sincroniza a data de modificação dos seus arquivos locais com a ordem exata da playlist (motor de pareamento otimizado e 100% assíncrono, sem travar a interface).
-- **Verificador de Saúde (Corrompidos & Duplicados)**: Analisa sua pasta em paralelo (modo **Rápido** ou **Profundo**) detectando arquivos corrompidos, truncados, 0 bytes, sem capa, com capa retangular, sem tags ou duplicados — com quarentena segura para `_Corrompidos/`.
-- **Biblioteca & Tags (Desktop)**: Recorta em lote capas antigas que estão retangulares para 1:1, limpa nomes de arquivos com preview e permite edição rápida de tags ID3v2.3 e troca de capa.
+- **Baixar (YouTube)**: Cole um link de playlist ou música avulsa, marque apenas as faixas desejadas (ou clique em **Só Faltantes**) e acompanhe o progresso ao vivo. Baixa com **capa 1:1 recortada sem bordas pretas**, títulos limpos e **ID3v2.3**.
+- **Organizar Datas**: Sincroniza a data de modificação dos seus arquivos locais com a ordem exata da playlist do YouTube / YouTube Music (motor otimizado e 100% assíncrono, sem travar a interface).
+- **Preencher Metadados**: Detecta MP3s sem tags ou sem capa, busca automaticamente **Título, Artista, Álbum, Ano, Gênero, Nº da Faixa e Capa 1:1 oficial** (via iTunes Search API e Deezer, com fallback pelo nome do arquivo), permite revisar/editar antes de salvar e preserva a data de modificação original.
+- **Verificar Saúde**: Analisa sua pasta em paralelo (modo **Rápido** ou **Profundo**) detectando arquivos corrompidos, truncados, 0 bytes, sem capa, com capa retangular, sem tags ou duplicados — com quarentena segura para `_Corrompidos/`.
+- **Editor & Capas (Desktop)**: Recorta em lote capas antigas retangulares para 1:1, limpa nomes de arquivos com preview e permite edição rápida de tags ID3v2.3 e troca de capa.
 - **Autossuficiente e Auto-atualizável**: Baixa e mantém `yt-dlp` e `FFmpeg` automaticamente no desktop; no Android já inclui `yt-dlp` + `FFmpeg` integrados com atualização em 1 clique.
 
 Formatos aceitos: `.mp3`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.wav`, `.aac` e `.wma`.
@@ -82,15 +81,15 @@ Para usar os binários prontos, não precisa instalar nada manualmente — o **M
 
 **Opção 1 — Baixar pronto (recomendado):**
 
-Acesse [Releases](https://github.com/Nadizin/organizador-de-mp3/releases) e baixe o arquivo do seu sistema:
+Acesse [Releases](https://github.com/Nadizin/MP3-Tool/releases) e baixe o arquivo do seu sistema:
 - Windows: `MP3Tool.exe` (portátil)
 - Linux: `MP3Tool-x86_64.AppImage`
 - Android: `MP3Tool.apk`
 
 **Opção 2 — Compilar pelo código-fonte:**
 ```bash
-git clone https://github.com/Nadizin/organizador-de-mp3.git
-cd organizador-de-mp3
+git clone https://github.com/Nadizin/MP3-Tool.git
+cd MP3-Tool
 cargo run --release
 ```
 
@@ -100,16 +99,17 @@ cargo run --release
 
 1. **Baixar (YouTube)**: Cole o link da playlist ou vídeo, clique em **Carregar Faixas**, escolha quais baixar (ou **Só Faltantes**) e clique em **Baixar**.
 2. **Organizar Datas**: Cole a playlist, selecione a pasta local, clique em **1. Analisar Playlist & Pasta** e depois em **2. Sincronizar Datas**.
-3. **Verificar Saúde**: Escolha a pasta, selecione o modo (**Rápido** ou **Profundo**) e clique em **Escanear Pasta** para encontrar corrompidos, avisos e duplicados.
-4. **Biblioteca & Tags** (Desktop): Carregue sua pasta MP3 para recortar capas antigas em 1:1 em lote, limpar nomes de arquivos ou editar tags ID3v2.3.
+3. **Preencher Metadados**: Escolha a pasta, clique em **1. Buscar Metadados**, revise/edite se quiser e clique em **2. Aplicar Selecionados**.
+4. **Verificar Saúde**: Escolha a pasta, selecione o modo (**Rápido** ou **Profundo**) e clique em **Escanear Pasta** para encontrar corrompidos, avisos e duplicados.
+5. **Editor & Capas** (Desktop): Carregue sua pasta MP3 para recortar capas antigas em 1:1 em lote, limpar nomes de arquivos ou editar tags ID3v2.3.
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
 
 ## Estrutura do Projeto
 
 ```text
-├── src/         # Motor em Rust (baixador, organizador, integridade, tags) e interface egui
-├── android/     # App Android (Kotlin + Compose + youtubedl-android/FFmpeg)
+├── src/         # Motor em Rust (baixador, organizador, metadados, integridade, tags) e interface egui
+├── android/     # App Android (Kotlin + Compose + youtubedl-android/FFmpeg + mp3agic)
 ├── assets/      # Ícones do aplicativo (.png e .ico)
 ├── packaging/   # Arquivos de empacotamento desktop (AppImage/SVG)
 ├── scripts/     # Scripts auxiliares de build
@@ -128,15 +128,15 @@ Projeto pessoal sem arquivo de licença definido no repositório. Consulte o aut
 
 Nadizin - [GitHub](https://github.com/Nadizin)
 
-Link do Projeto: [https://github.com/Nadizin/organizador-de-mp3](https://github.com/Nadizin/organizador-de-mp3)
+Link do Projeto: [https://github.com/Nadizin/MP3-Tool](https://github.com/Nadizin/MP3-Tool)
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
 
 <!-- MARKDOWN LINKS & IMAGES -->
-[stars-shield]: https://img.shields.io/github/stars/Nadizin/organizador-de-mp3.svg?style=for-the-badge
-[stars-url]: https://github.com/Nadizin/organizador-de-mp3/stargazers
-[issues-shield]: https://img.shields.io/github/issues/Nadizin/organizador-de-mp3.svg?style=for-the-badge
-[issues-url]: https://github.com/Nadizin/organizador-de-mp3/issues
+[stars-shield]: https://img.shields.io/github/stars/Nadizin/MP3-Tool.svg?style=for-the-badge
+[stars-url]: https://github.com/Nadizin/MP3-Tool/stargazers
+[issues-shield]: https://img.shields.io/github/issues/Nadizin/MP3-Tool.svg?style=for-the-badge
+[issues-url]: https://github.com/Nadizin/MP3-Tool/issues
 [rust-shield]: https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white
 [rust-url]: https://www.rust-lang.org/
 [egui-shield]: https://img.shields.io/badge/egui%20%2F%20eframe-FF6B35?style=for-the-badge

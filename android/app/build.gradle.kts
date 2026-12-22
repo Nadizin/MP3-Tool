@@ -60,4 +60,5 @@ dependencies {
 
     implementation("io.github.junkfood02.youtubedl-android:library:$youtubedlAndroid")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:$youtubedlAndroid")
+    implementation("com.mpatric:mp3agic:0.9.1")
 }

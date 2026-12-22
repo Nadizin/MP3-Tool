@@ -3,6 +3,7 @@
 mod downloader;
 mod integrity;
 mod matcher;
+mod metadata_enricher;
 mod tagger;
 mod youtube;
 mod ytdlp;
@@ -29,6 +30,10 @@ use matcher::{
     analyze_matches, apply_timestamps, find_existing_indices, scan_audio_folder, AnalysisResult,
     LocalAudioFile, SpacingMode,
 };
+use metadata_enricher::{
+    apply_enriched_metadata, scan_and_fetch_metadata, search_metadata_for_query, EnrichEvent,
+    EnrichFilterMode, EnrichItem, EnrichOptions, FetchedMetadata,
+};
 use tagger::{
     batch_clean_filenames, batch_square_crop_covers, inspect_library, save_single_tag,
     LibraryEntry,
@@ -53,6 +58,7 @@ const ACCENT_RED: Color32 = Color32::from_rgb(244, 63, 94);
 enum ActiveTab {
     Download,
     Organize,
+    Metadata,
     Health,
     Library,
 }
@@ -114,6 +120,10 @@ enum BgMessage {
         message: String,
         is_err: bool,
     },
+    MetaManualFetched {
+        idx: usize,
+        result: Option<FetchedMetadata>,
+    },
 }
 
 struct AppState {
@@ -170,7 +180,30 @@ struct AppState {
     org_recompute_seq: u64,
     org_recompute_due: Option<Instant>,
 
-    // ===== ABA 3: VERIFICAR SAÚDE =====
+    // ===== ABA 3: PREENCHER METADADOS =====
+    meta_folder: String,
+    meta_filter: EnrichFilterMode,
+    meta_embed_cover: bool,
+    meta_overwrite: bool,
+    meta_rename_clean: bool,
+    meta_search: String,
+    meta_scanning: bool,
+    meta_applying: bool,
+    meta_manual_searching: bool,
+    meta_progress: (usize, usize, String),
+    meta_rx: Option<Receiver<EnrichEvent>>,
+    meta_cancel: Arc<AtomicBool>,
+    meta_items: Vec<EnrichItem>,
+    meta_selected_idx: Option<usize>,
+    meta_edit_title: String,
+    meta_edit_artist: String,
+    meta_edit_album: String,
+    meta_edit_year: String,
+    meta_edit_genre: String,
+    meta_edit_track: String,
+    meta_manual_query: String,
+
+    // ===== ABA 4: VERIFICAR SAÚDE =====
     health_folder: String,
     health_mode: ScanMode,
     health_recursive: bool,
@@ -249,6 +282,28 @@ impl AppState {
             org_recompute_seq: 0,
             org_recompute_due: None,
 
+            meta_folder: default_music.clone(),
+            meta_filter: EnrichFilterMode::MissingMetadataOrCover,
+            meta_embed_cover: true,
+            meta_overwrite: false,
+            meta_rename_clean: false,
+            meta_search: String::new(),
+            meta_scanning: false,
+            meta_applying: false,
+            meta_manual_searching: false,
+            meta_progress: (0, 0, String::new()),
+            meta_rx: None,
+            meta_cancel: Arc::new(AtomicBool::new(false)),
+            meta_items: Vec::new(),
+            meta_selected_idx: None,
+            meta_edit_title: String::new(),
+            meta_edit_artist: String::new(),
+            meta_edit_album: String::new(),
+            meta_edit_year: String::new(),
+            meta_edit_genre: String::new(),
+            meta_edit_track: String::new(),
+            meta_manual_query: String::new(),
+
             health_folder: default_music.clone(),
             health_mode: ScanMode::Fast,
             health_recursive: false,
@@ -291,6 +346,9 @@ impl AppState {
             || self.org_is_loading
             || self.org_is_applying
             || self.org_recompute_due.is_some()
+            || self.meta_scanning
+            || self.meta_applying
+            || self.meta_manual_searching
             || self.health_scanning
             || self.lib_loading
     }
@@ -485,7 +543,93 @@ impl AppState {
         });
     }
 
-    // ===== AÇÕES ABA 3: SAÚDE =====
+    // ===== AÇÕES ABA 3: PREENCHER METADADOS =====
+    fn start_meta_scan(&mut self) {
+        let folder = PathBuf::from(self.meta_folder.trim());
+        if !folder.is_dir() {
+            self.status_msg = Some((true, "Selecione uma pasta válida para buscar metadados.".into()));
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.meta_rx = Some(rx);
+        self.meta_cancel = cancel.clone();
+        self.meta_scanning = true;
+        self.meta_selected_idx = None;
+        self.meta_progress = (0, 0, String::new());
+        self.status_msg = Some((false, "Buscando metadados online (iTunes / Deezer)...".into()));
+        let mode = self.meta_filter;
+        thread::spawn(move || {
+            scan_and_fetch_metadata(folder, mode, tx, cancel);
+        });
+    }
+
+    fn start_meta_apply(&mut self) {
+        let to_apply: Vec<(usize, PathBuf, FetchedMetadata)> = self
+            .meta_items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, it)| {
+                if it.selected {
+                    it.found.clone().map(|f| (i, it.path.clone(), f))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if to_apply.is_empty() {
+            self.status_msg = Some((true, "Selecione pelo menos uma música com metadados encontrados.".into()));
+            return;
+        }
+        let opts = EnrichOptions {
+            overwrite_existing: self.meta_overwrite,
+            embed_cover_art: self.meta_embed_cover,
+            rename_file_clean: self.meta_rename_clean,
+        };
+        let (tx, rx) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.meta_rx = Some(rx);
+        self.meta_cancel = cancel.clone();
+        self.meta_applying = true;
+        self.meta_progress = (0, to_apply.len(), "Gravando ID3v2.3...".into());
+        self.status_msg = Some((
+            false,
+            format!("Aplicando metadados em {} música(s)...", to_apply.len()),
+        ));
+        thread::spawn(move || {
+            apply_enriched_metadata(to_apply, opts, tx, cancel);
+        });
+    }
+
+    fn select_meta_item(&mut self, idx: usize) {
+        if let Some(it) = self.meta_items.get(idx) {
+            self.meta_selected_idx = Some(idx);
+            if let Some(ref f) = it.found {
+                self.meta_edit_title = f.title.clone();
+                self.meta_edit_artist = f.artist.clone();
+                self.meta_edit_album = f.album.clone();
+                self.meta_edit_year = f.year.map(|y| y.to_string()).unwrap_or_default();
+                self.meta_edit_genre = f.genre.clone().unwrap_or_default();
+                self.meta_edit_track = f.track.map(|t| t.to_string()).unwrap_or_default();
+                self.meta_manual_query = format!("{} {}", f.artist, f.title).trim().to_string();
+            } else {
+                self.meta_edit_title = it.current.title.clone();
+                self.meta_edit_artist = it.current.artist.clone();
+                self.meta_edit_album = it.current.album.clone();
+                self.meta_edit_year = it.current.year.map(|y| y.to_string()).unwrap_or_default();
+                self.meta_edit_genre = it.current.genre.clone();
+                self.meta_edit_track = it.current.track.map(|t| t.to_string()).unwrap_or_default();
+                self.meta_manual_query = it
+                    .path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_string();
+            }
+        }
+    }
+
+    // ===== AÇÕES ABA 4: SAÚDE =====
     fn start_health_scan(&mut self) {
         let folder = PathBuf::from(self.health_folder.trim());
         if !folder.is_dir() {
@@ -702,6 +846,19 @@ impl AppState {
                 BgMessage::HealthActionDone { message, is_err } => {
                     self.status_msg = Some((is_err, message));
                 }
+                BgMessage::MetaManualFetched { idx, result } => {
+                    self.meta_manual_searching = false;
+                    if let Some(meta) = result {
+                        if let Some(item) = self.meta_items.get_mut(idx) {
+                            item.found = Some(meta);
+                            item.selected = true;
+                        }
+                        self.select_meta_item(idx);
+                        self.status_msg = Some((false, "Metadados atualizados pela busca manual!".into()));
+                    } else {
+                        self.status_msg = Some((true, "Nenhum resultado encontrado para essa busca.".into()));
+                    }
+                }
             }
         }
 
@@ -756,6 +913,94 @@ impl AppState {
             thread::spawn(move || {
                 let _ = tx.send(BgMessage::EngineChecked(ytdlp::get_status_blocking()));
             });
+        }
+
+        // Eventos do buscador/aplicador de metadados
+        let mut meta_finished = false;
+        if let Some(ref rx) = self.meta_rx {
+            while let Ok(ev) = rx.try_recv() {
+                match ev {
+                    EnrichEvent::Progress {
+                        done,
+                        total,
+                        current_file,
+                    } => {
+                        self.meta_progress = (done, total, current_file);
+                    }
+                    EnrichEvent::Finished(items) => {
+                        meta_finished = true;
+                        let count = items.len();
+                        let found_online = items
+                            .iter()
+                            .filter(|it| {
+                                it.found
+                                    .as_ref()
+                                    .map(|f| f.source != "Arquivo")
+                                    .unwrap_or(false)
+                            })
+                            .count();
+                        self.meta_items = items;
+                        self.status_msg = Some((
+                            false,
+                            if count == 0 {
+                                "Nenhum MP3 precisando de metadados foi encontrado nessa pasta."
+                                    .into()
+                            } else {
+                                format!(
+                                    "{} música(s) analisadas | {} encontradas online (iTunes/Deezer).",
+                                    count, found_online
+                                )
+                            },
+                        ));
+                    }
+                    EnrichEvent::ApplyProgress { done, total } => {
+                        self.meta_progress = (done, total, "Gravando ID3v2.3...".into());
+                    }
+                    EnrichEvent::ApplyDone {
+                        updated,
+                        skipped,
+                        errors,
+                        results,
+                    } => {
+                        meta_finished = true;
+                        for (idx, res) in results {
+                            if let Some(item) = self.meta_items.get_mut(idx) {
+                                match res {
+                                    Ok(maybe_new_path) => {
+                                        if let Some(new_p) = maybe_new_path {
+                                            if let Some(n) = new_p.file_name().and_then(|x| x.to_str()) {
+                                                item.file_name = n.to_string();
+                                            }
+                                            item.path = new_p;
+                                        }
+                                        item.apply_status = Some(Ok(()));
+                                        item.selected = false;
+                                    }
+                                    Err(e) => {
+                                        item.apply_status = Some(Err(e));
+                                    }
+                                }
+                            }
+                        }
+                        self.status_msg = Some((
+                            errors > 0,
+                            format!(
+                                "Metadados gravados em ID3v2.3! {} atualizadas | {} puladas | {} erros.",
+                                updated, skipped, errors
+                            ),
+                        ));
+                    }
+                    EnrichEvent::Error(e) => {
+                        meta_finished = true;
+                        self.status_msg = Some((true, e));
+                    }
+                }
+            }
+        }
+        if meta_finished {
+            self.meta_scanning = false;
+            self.meta_applying = false;
+            self.meta_rx = None;
         }
 
         // Eventos do verificador de saúde
@@ -885,7 +1130,7 @@ impl AppState {
                     pill_badge(ui, "v2.0", ACCENT_INDIGO);
                 });
                 ui.label(
-                    RichText::new("Baixador com capa 1:1, organizador de playlists, saúde e tags")
+                    RichText::new("Cada ferramenta separada em sua aba • Baixar, Organizar, Metadados, Saúde e Editor")
                         .size(12.0)
                         .color(TEXT_MUTED),
                 );
@@ -921,13 +1166,14 @@ impl AppState {
 
         ui.add_space(8.0);
 
-        // Barra de abas
-        ui.horizontal(|ui| {
+        // Barra de abas (cada função separada!)
+        ui.horizontal_wrapped(|ui| {
             let tabs = [
                 (ActiveTab::Download, "Baixar (YouTube)"),
                 (ActiveTab::Organize, "Organizar Datas"),
+                (ActiveTab::Metadata, "Preencher Metadados"),
                 (ActiveTab::Health, "Verificar Saúde"),
-                (ActiveTab::Library, "Biblioteca & Tags"),
+                (ActiveTab::Library, "Editor & Capas"),
             ];
             for (t, label) in tabs {
                 let selected = self.tab == t;
@@ -941,7 +1187,7 @@ impl AppState {
                 } else {
                     BG_CARD
                 })
-                .min_size(Vec2::new(145.0, 32.0));
+                .min_size(Vec2::new(138.0, 32.0));
                 if ui.add(btn).clicked() {
                     self.tab = t;
                 }
@@ -1598,7 +1844,432 @@ impl AppState {
         }
     }
 
-    // ================= ABA 3: VERIFICAR SAÚDE =================
+    // ================= ABA 3: PREENCHER METADADOS =================
+    fn render_metadata_tab(&mut self, ui: &mut egui::Ui) {
+        card_frame().show(ui, |ui| {
+            let label_w = 120.0;
+            let btn_w = 140.0;
+            let input_w = (ui.available_width() - label_w - btn_w - 20.0).max(240.0);
+
+            ui.horizontal(|ui| {
+                ui.add_sized(
+                    [label_w, 30.0],
+                    egui::Label::new(RichText::new("Pasta de MP3:").strong()),
+                );
+                ui.add_sized(
+                    [input_w, 30.0],
+                    egui::TextEdit::singleline(&mut self.meta_folder)
+                        .hint_text("Selecione a pasta com MP3s sem metadados ou capa"),
+                );
+                if ui
+                    .add_sized([btn_w, 30.0], egui::Button::new("Escolher Pasta..."))
+                    .clicked()
+                {
+                    if let Some(folder) = rfd::FileDialog::new().pick_folder() {
+                        self.meta_folder = folder.display().to_string();
+                    }
+                }
+            });
+
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Filtro:").color(TEXT_MUTED));
+                egui::ComboBox::from_id_salt("meta_filter_combo")
+                    .selected_text(self.meta_filter.label())
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut self.meta_filter,
+                            EnrichFilterMode::MissingMetadataOrCover,
+                            EnrichFilterMode::MissingMetadataOrCover.label(),
+                        );
+                        ui.selectable_value(
+                            &mut self.meta_filter,
+                            EnrichFilterMode::AllMp3s,
+                            EnrichFilterMode::AllMp3s.label(),
+                        );
+                    });
+
+                ui.separator();
+                ui.checkbox(&mut self.meta_embed_cover, "Baixar capa 1:1 oficial");
+                ui.checkbox(&mut self.meta_overwrite, "Sobrescrever tags existentes");
+                ui.checkbox(&mut self.meta_rename_clean, "Renomear p/ Artista - Título");
+            });
+
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                let busy = self.meta_scanning || self.meta_applying;
+                if ui
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(RichText::new("1. Buscar Metadados").strong())
+                            .fill(Color32::from_rgb(37, 99, 235))
+                            .min_size(Vec2::new(190.0, 32.0)),
+                    )
+                    .clicked()
+                {
+                    self.start_meta_scan();
+                }
+
+                let sel_count = self
+                    .meta_items
+                    .iter()
+                    .filter(|i| i.selected && i.found.is_some())
+                    .count();
+                if ui
+                    .add_enabled(
+                        !busy && sel_count > 0,
+                        egui::Button::new(
+                            RichText::new(format!("2. Aplicar Selecionados ({})", sel_count))
+                                .strong(),
+                        )
+                        .fill(Color32::from_rgb(22, 163, 74))
+                        .min_size(Vec2::new(210.0, 32.0)),
+                    )
+                    .clicked()
+                {
+                    self.start_meta_apply();
+                }
+
+                if busy {
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Cancelar").strong()).fill(ACCENT_RED),
+                        )
+                        .clicked()
+                    {
+                        self.meta_cancel.store(true, Ordering::Relaxed);
+                    }
+                    ui.spinner();
+                }
+            });
+
+            if self.meta_scanning || self.meta_applying {
+                let (done, total, ref name) = self.meta_progress;
+                let frac = if total > 0 {
+                    done as f32 / total as f32
+                } else {
+                    0.0
+                };
+                ui.add_space(4.0);
+                ui.add(
+                    egui::ProgressBar::new(frac)
+                        .text(format!("{}/{} — {}", done, total, name)),
+                );
+            }
+        });
+
+        ui.add_space(8.0);
+
+        if !self.meta_items.is_empty() {
+            card_frame().show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button("Todas").clicked() {
+                        for it in &mut self.meta_items {
+                            if it.found.is_some() {
+                                it.selected = true;
+                            }
+                        }
+                    }
+                    if ui.button("Alta Confiança (≥70%)").clicked() {
+                        for it in &mut self.meta_items {
+                            it.selected = it
+                                .found
+                                .as_ref()
+                                .map(|f| f.confidence >= 0.70 && f.source != "Arquivo")
+                                .unwrap_or(false);
+                        }
+                    }
+                    if ui.button("Nenhuma").clicked() {
+                        for it in &mut self.meta_items {
+                            it.selected = false;
+                        }
+                    }
+                    ui.add_sized(
+                        [200.0, 24.0],
+                        egui::TextEdit::singleline(&mut self.meta_search).hint_text("Filtrar..."),
+                    );
+                });
+            });
+
+            ui.add_space(6.0);
+
+            let q = self.meta_search.trim().to_lowercase();
+            let visible: Vec<usize> = self
+                .meta_items
+                .iter()
+                .enumerate()
+                .filter(|(_, it)| {
+                    q.is_empty()
+                        || it.file_name.to_lowercase().contains(&q)
+                        || it
+                            .found
+                            .as_ref()
+                            .map(|f| {
+                                f.title.to_lowercase().contains(&q)
+                                    || f.artist.to_lowercase().contains(&q)
+                                    || f.album.to_lowercase().contains(&q)
+                            })
+                            .unwrap_or(false)
+                })
+                .map(|(i, _)| i)
+                .collect();
+
+            ui.columns(2, |cols| {
+                let mut clicked_row = None;
+                card_frame().show(&mut cols[0], |ui| {
+                    TableBuilder::new(ui)
+                        .striped(true)
+                        .resizable(true)
+                        .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+                        .column(Column::exact(30.0))
+                        .column(Column::remainder().at_least(170.0))
+                        .column(Column::exact(76.0))
+                        .column(Column::exact(64.0))
+                        .header(26.0, |mut h| {
+                            h.col(|ui| {
+                                ui.label(RichText::new("Sel").strong().color(TEXT_MUTED));
+                            });
+                            h.col(|ui| {
+                                ui.label(
+                                    RichText::new("Arquivo / Encontrado")
+                                        .strong()
+                                        .color(TEXT_MUTED),
+                                );
+                            });
+                            h.col(|ui| {
+                                ui.label(RichText::new("Fonte").strong().color(TEXT_MUTED));
+                            });
+                            h.col(|ui| {
+                                ui.label(RichText::new("Ver").strong().color(TEXT_MUTED));
+                            });
+                        })
+                        .body(|body| {
+                            body.rows(40.0, visible.len(), |mut row| {
+                                let idx = visible[row.index()];
+                                let it = &mut self.meta_items[idx];
+                                let is_sel = self.meta_selected_idx == Some(idx);
+                                row.col(|ui| {
+                                    ui.add_enabled(
+                                        it.found.is_some(),
+                                        egui::Checkbox::without_text(&mut it.selected),
+                                    );
+                                });
+                                row.col(|ui| {
+                                    ui.vertical(|ui| {
+                                        let name_color = if is_sel {
+                                            ACCENT_GREEN
+                                        } else {
+                                            TEXT_PRIMARY
+                                        };
+                                        ui.label(
+                                            RichText::new(&it.file_name)
+                                                .size(11.5)
+                                                .color(name_color),
+                                        )
+                                        .on_hover_text(it.current.summary_badge());
+                                        if let Some(ref f) = it.found {
+                                            let yr = f
+                                                .year
+                                                .map(|y| format!(" ({})", y))
+                                                .unwrap_or_default();
+                                            let sub = if f.album.is_empty() {
+                                                format!("{} — {}{}", f.artist, f.title, yr)
+                                            } else {
+                                                format!(
+                                                    "{} — {} • {}{}",
+                                                    f.artist, f.title, f.album, yr
+                                                )
+                                            };
+                                            ui.label(RichText::new(sub).size(10.5).color(ACCENT_BLUE));
+                                        } else {
+                                            ui.label(
+                                                RichText::new(it.current.summary_badge())
+                                                    .size(10.5)
+                                                    .color(ACCENT_AMBER),
+                                            );
+                                        }
+                                    });
+                                });
+                                row.col(|ui| match (&it.apply_status, &it.found) {
+                                    (Some(Ok(())), _) => pill_badge(ui, "Salvo", ACCENT_GREEN),
+                                    (Some(Err(e)), _) => {
+                                        pill_badge(ui, "Erro", ACCENT_RED);
+                                        ui.label("").on_hover_text(e);
+                                    }
+                                    (None, Some(f)) => {
+                                        let c = if f.confidence >= 0.80 && f.source != "Arquivo" {
+                                            ACCENT_GREEN
+                                        } else if f.confidence >= 0.65 && f.source != "Arquivo" {
+                                            ACCENT_BLUE
+                                        } else {
+                                            ACCENT_AMBER
+                                        };
+                                        pill_badge(
+                                            ui,
+                                            &format!("{} {:.0}%", f.source, f.confidence * 100.0),
+                                            c,
+                                        );
+                                    }
+                                    (None, None) => pill_badge(ui, "N/D", TEXT_MUTED),
+                                });
+                                row.col(|ui| {
+                                    if ui.button("Revisar").clicked() {
+                                        clicked_row = Some(idx);
+                                    }
+                                });
+                            });
+                        });
+                });
+                if let Some(idx) = clicked_row {
+                    self.select_meta_item(idx);
+                }
+
+                // Painel de revisão/busca manual à direita
+                card_frame().show(&mut cols[1], |ui| {
+                    ui.label(RichText::new("Revisar Metadados Encontrados").strong().size(15.0));
+                    ui.separator();
+
+                    if let Some(idx) = self.meta_selected_idx {
+                        if let Some(item) = self.meta_items.get(idx).cloned() {
+                            ui.label(RichText::new(&item.file_name).color(TEXT_MUTED).size(11.5));
+                            ui.label(
+                                RichText::new(item.current.summary_badge())
+                                    .color(ACCENT_AMBER)
+                                    .size(11.0),
+                            );
+                            ui.add_space(6.0);
+
+                            // Busca manual
+                            ui.label(RichText::new("Buscar manualmente (iTunes / Deezer):").size(11.5));
+                            ui.horizontal(|ui| {
+                                ui.add_sized(
+                                    [(ui.available_width() - 120.0).max(120.0), 26.0],
+                                    egui::TextEdit::singleline(&mut self.meta_manual_query),
+                                );
+                                if ui
+                                    .add_enabled(
+                                        !self.meta_manual_searching,
+                                        egui::Button::new("Buscar"),
+                                    )
+                                    .clicked()
+                                {
+                                    let q = self.meta_manual_query.clone();
+                                    let tx = self.bg_tx.clone();
+                                    self.meta_manual_searching = true;
+                                    thread::spawn(move || {
+                                        let result = search_metadata_for_query(&q);
+                                        let _ = tx.send(BgMessage::MetaManualFetched { idx, result });
+                                    });
+                                }
+                            });
+
+                            ui.separator();
+
+                            ui.label("Título:");
+                            ui.text_edit_singleline(&mut self.meta_edit_title);
+                            ui.label("Artista:");
+                            ui.text_edit_singleline(&mut self.meta_edit_artist);
+                            ui.label("Álbum:");
+                            ui.text_edit_singleline(&mut self.meta_edit_album);
+
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label("Ano:");
+                                    ui.add_sized(
+                                        [80.0, 24.0],
+                                        egui::TextEdit::singleline(&mut self.meta_edit_year),
+                                    );
+                                });
+                                ui.vertical(|ui| {
+                                    ui.label("Faixa:");
+                                    ui.add_sized(
+                                        [60.0, 24.0],
+                                        egui::TextEdit::singleline(&mut self.meta_edit_track),
+                                    );
+                                });
+                                ui.vertical(|ui| {
+                                    ui.label("Gênero:");
+                                    ui.add_sized(
+                                        [140.0, 24.0],
+                                        egui::TextEdit::singleline(&mut self.meta_edit_genre),
+                                    );
+                                });
+                            });
+
+                            ui.add_space(8.0);
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Confirmar Alterações na Lista").strong(),
+                                    )
+                                    .fill(Color32::from_rgb(37, 99, 235)),
+                                )
+                                .clicked()
+                            {
+                                if let Some(it) = self.meta_items.get_mut(idx) {
+                                    let prev_cover = it.found.as_ref().and_then(|f| f.cover_url.clone());
+                                    let prev_total = it.found.as_ref().and_then(|f| f.total_tracks);
+                                    it.found = Some(FetchedMetadata {
+                                        title: self.meta_edit_title.trim().to_string(),
+                                        artist: self.meta_edit_artist.trim().to_string(),
+                                        album: self.meta_edit_album.trim().to_string(),
+                                        year: self.meta_edit_year.trim().parse::<i32>().ok(),
+                                        genre: {
+                                            let g = self.meta_edit_genre.trim();
+                                            if g.is_empty() {
+                                                None
+                                            } else {
+                                                Some(g.to_string())
+                                            }
+                                        },
+                                        track: self.meta_edit_track.trim().parse::<u32>().ok(),
+                                        total_tracks: prev_total,
+                                        cover_url: prev_cover,
+                                        source: "Editado".into(),
+                                        confidence: 1.0,
+                                    });
+                                    it.selected = true;
+                                }
+                                self.status_msg = Some((
+                                    false,
+                                    "Alterações salvas na fila! Clique em '2. Aplicar Selecionados' para gravar no MP3.".into(),
+                                ));
+                            }
+                        }
+                    } else {
+                        ui.label(
+                            RichText::new(
+                                "Clique em 'Revisar' em qualquer faixa para conferir, editar os campos ou fazer uma busca manual.",
+                            )
+                            .color(TEXT_MUTED),
+                        );
+                    }
+                });
+            });
+        } else if !self.meta_scanning {
+            card_frame().show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(28.0);
+                    ui.label(
+                        RichText::new(
+                            "Selecione sua pasta de MP3 e clique em '1. Buscar Metadados'.",
+                        )
+                        .color(TEXT_MUTED)
+                        .size(14.0),
+                    );
+                    ui.label(
+                        RichText::new(
+                            "Busca automaticamente Título, Artista, Álbum, Ano, Gênero, Faixa e Capa 1:1 oficial (iTunes + Deezer) preservando a data de modificação!",
+                        )
+                        .color(TEXT_MUTED)
+                        .size(12.0),
+                    );
+                    ui.add_space(28.0);
+                });
+            });
+        }
+    }
+
+    // ================= ABA 4: VERIFICAR SAÚDE =================
     fn render_health_tab(&mut self, ui: &mut egui::Ui) {
         card_frame().show(ui, |ui| {
             let label_w = 120.0;
@@ -2184,6 +2855,7 @@ impl eframe::App for AppState {
                 match self.tab {
                     ActiveTab::Download => self.render_download_tab(ui),
                     ActiveTab::Organize => self.render_organize_tab(ui),
+                    ActiveTab::Metadata => self.render_metadata_tab(ui),
                     ActiveTab::Health => self.render_health_tab(ui),
                     ActiveTab::Library => self.render_library_tab(ui),
                 }
